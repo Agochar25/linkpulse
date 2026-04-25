@@ -9,7 +9,7 @@ terraform {
 
   # Remote state stored in S3 (create bucket manually first)
   backend "s3" {
-    bucket         = "linkpulse-terraform-state"
+    bucket         = "linkpulse-terraform-state-428152374102"
     key            = "prod/terraform.tfstate"
     region         = "us-east-1"
     dynamodb_table = "linkpulse-terraform-locks"
