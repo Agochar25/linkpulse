@@ -178,6 +178,201 @@ function Spotlight({ isDark }) {
   return <div ref={el} style={{ position:'fixed',inset:0,pointerEvents:'none',zIndex:1,transition:'background .1s' }} />;
 }
 
+/* ── Deploy to AWS Component ── */
+function DeployToAWS({ isDark, C }) {
+  const [status, setStatus]   = useState('idle');
+  const [log, setLog]         = useState([]);
+  const [confirm, setConfirm] = useState(false);
+  const [url, setUrl]         = useState('');
+
+  const addLog = (msg, type = 'info') => {
+    setLog(p => [...p, { msg, type, time: new Date().toLocaleTimeString() }]);
+  };
+
+  const handleDeploy = async () => {
+    setConfirm(false);
+    setStatus('running');
+    setLog([]);
+    setUrl('');
+
+    addLog('🚀 One-click deployment started!', 'success');
+    addLog('⏳ Step 1: Running Terraform — creating AWS infrastructure...', 'info');
+    addLog('⏳ Step 2: Building Docker images...', 'info');
+    addLog('⏳ Step 3: Pushing images to AWS ECR...', 'info');
+    addLog('⏳ Step 4: Deploying to Kubernetes on EKS...', 'info');
+    addLog('⏳ This takes 15-20 minutes. Check VS Code terminal for live progress!', 'warn');
+
+    try {
+      const res = await fetch(`${API}/api/deploy`, { method: 'POST' });
+      const data = await res.json();
+      if (data.status === 'started') {
+        addLog('✅ Pipeline triggered successfully!', 'success');
+        addLog('✅ Jenkins is running all 6 stages automatically...', 'success');
+        addLog('🌐 Your app will be live on AWS EKS soon!', 'success');
+        setStatus('deploying');
+      }
+    } catch {
+      addLog('❌ Could not connect to backend. Make sure backend is running!', 'error');
+      setStatus('error');
+    }
+  };
+
+  const logColors = { success: '#10b981', error: '#ef4444', warn: '#f59e0b', info: isDark ? '#a0a0c0' : '#5c5c80' };
+
+  return (
+    <div style={{
+      background: isDark ? '#0d0d1c' : '#fff',
+      border: `1px solid ${status === 'running' || status === 'deploying' ? 'rgba(16,185,129,0.4)' : status === 'error' ? 'rgba(239,68,68,0.3)' : C.b}`,
+      borderRadius: 12, overflow: 'hidden',
+      boxShadow: status === 'running' || status === 'deploying' ? '0 0 30px rgba(16,185,129,0.1)' : C.sh,
+      transition: 'all .3s'
+    }}>
+      {/* Animated top bar */}
+      <div style={{
+        height: 3,
+        background: status === 'error'
+          ? '#ef4444'
+          : 'linear-gradient(90deg,#6366f1,#8b5cf6,#06b6d4,#10b981,#6366f1)',
+        backgroundSize: '300%',
+        animation: status === 'running' || status === 'deploying' ? 'gx 2s ease infinite' : 'none'
+      }} />
+
+      <div style={{ padding: '22px 24px' }}>
+        {/* Header */}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div style={{
+              width: 38, height: 38, borderRadius: 9,
+              background: status === 'error' ? 'rgba(239,68,68,0.12)' : C.ab,
+              border: `1px solid ${status === 'error' ? 'rgba(239,68,68,0.25)' : 'rgba(99,102,241,0.2)'}`,
+              display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18
+            }}>🚀</div>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: C.t }}>One-Click Deploy to AWS</div>
+              <div style={{ fontSize: 11, color: C.ts, marginTop: 2 }}>
+                Terraform → Docker → ECR → Kubernetes → Live on AWS EKS
+              </div>
+            </div>
+          </div>
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 6,
+            background: status === 'idle' ? C.ab : status === 'running' || status === 'deploying' ? C.gb : status === 'error' ? 'rgba(239,68,68,0.12)' : C.gb,
+            border: `1px solid ${status === 'idle' ? 'rgba(99,102,241,0.25)' : status === 'running' || status === 'deploying' ? 'rgba(16,185,129,0.3)' : status === 'error' ? 'rgba(239,68,68,0.3)' : 'rgba(16,185,129,0.3)'}`,
+            padding: '4px 12px', borderRadius: 20, fontSize: 10, fontWeight: 800,
+            color: status === 'idle' ? C.a : status === 'running' || status === 'deploying' ? C.g : status === 'error' ? '#ef4444' : C.g,
+            letterSpacing: '.06em'
+          }}>
+            <div style={{ width: 6, height: 6, borderRadius: '50%', background: 'currentColor', animation: status === 'running' || status === 'deploying' ? 'pdot 1.5s infinite' : 'none' }} />
+            {status === 'idle' && 'READY'}
+            {status === 'running' && 'STARTING...'}
+            {status === 'deploying' && 'DEPLOYING...'}
+            {status === 'error' && 'ERROR'}
+          </div>
+        </div>
+
+        {/* Pipeline steps */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6,1fr)', gap: 8, marginBottom: 18 }}>
+          {[
+            { icon: '📁', label: 'GitHub', sub: 'Pull code' },
+            { icon: '🏗️', label: 'Terraform', sub: 'AWS infra' },
+            { icon: '🐳', label: 'Docker', sub: 'Build' },
+            { icon: '📦', label: 'ECR', sub: 'Push image' },
+            { icon: '☸️', label: 'Kubernetes', sub: 'Deploy' },
+            { icon: '🌐', label: 'Live!', sub: 'On AWS' },
+          ].map((s, i) => (
+            <div key={i} style={{
+              background: isDark ? '#111128' : '#f8f8fe',
+              border: `1px solid ${C.b}`, borderRadius: 8,
+              padding: '10px 6px', textAlign: 'center',
+              transition: 'all .3s',
+              opacity: status === 'idle' ? 0.7 : 1
+            }}>
+              <div style={{ fontSize: 18, marginBottom: 3 }}>{s.icon}</div>
+              <div style={{ fontSize: 10, fontWeight: 700, color: C.t }}>{s.label}</div>
+              <div style={{ fontSize: 9, color: C.tm, marginTop: 1 }}>{s.sub}</div>
+            </div>
+          ))}
+        </div>
+
+        {/* Confirm box */}
+        {confirm && (
+          <div style={{
+            background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)',
+            borderRadius: 8, padding: '14px 16px', marginBottom: 14
+          }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: '#f59e0b', marginBottom: 10 }}>
+              ⚠️ This will create AWS resources and cost approximately ₹200-400. Confirm deployment?
+            </div>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={handleDeploy} style={{
+                padding: '8px 20px', borderRadius: 7, border: 'none',
+                background: '#10b981', color: '#fff', fontSize: 12,
+                fontWeight: 700, cursor: 'pointer'
+              }}>✅ Yes — Deploy to AWS!</button>
+              <button onClick={() => setConfirm(false)} style={{
+                padding: '8px 16px', borderRadius: 7,
+                border: `1px solid ${C.b}`, background: 'transparent',
+                color: C.ts, fontSize: 12, fontWeight: 600, cursor: 'pointer'
+              }}>Cancel</button>
+            </div>
+          </div>
+        )}
+
+        {/* Log output */}
+        {log.length > 0 && (
+          <div style={{
+            background: '#0a0a0f', border: '1px solid rgba(99,102,241,0.15)',
+            borderRadius: 8, padding: '12px 14px', marginBottom: 14,
+            maxHeight: 180, overflowY: 'auto',
+            fontFamily: "'JetBrains Mono',monospace", fontSize: 11, lineHeight: 1.9
+          }}>
+            {log.map((l, i) => (
+              <div key={i} style={{ color: logColors[l.type] }}>
+                <span style={{ color: '#3a3a5a', marginRight: 8 }}>[{l.time}]</span>
+                {l.msg}
+              </div>
+            ))}
+            {(status === 'running' || status === 'deploying') && (
+              <span style={{ color: '#6366f1', animation: 'pdot 1s infinite' }}>▋</span>
+            )}
+          </div>
+        )}
+
+        {/* Main deploy button */}
+        <button
+          onClick={() => status === 'idle' || status === 'error' ? setConfirm(true) : null}
+          disabled={status === 'running' || status === 'deploying'}
+          style={{
+            width: '100%', height: 50, borderRadius: 10, border: 'none',
+            background: status === 'error'
+              ? 'linear-gradient(135deg,#ef4444,#dc2626)'
+              : status === 'running' || status === 'deploying'
+              ? 'linear-gradient(135deg,#f59e0b,#d97706)'
+              : 'linear-gradient(135deg,#6366f1,#8b5cf6)',
+            color: '#fff', fontSize: 14, fontWeight: 800,
+            cursor: status === 'running' || status === 'deploying' ? 'not-allowed' : 'pointer',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10,
+            boxShadow: status === 'idle' ? '0 4px 20px rgba(99,102,241,0.4)' : 'none',
+            opacity: status === 'running' || status === 'deploying' ? 0.8 : 1,
+            transition: 'all .2s', fontFamily: "'Inter',sans-serif"
+          }}
+        >
+          {status === 'idle'      && '🚀  ONE CLICK — Deploy LinkPulse to AWS'}
+          {status === 'running'   && '⚙️  Starting deployment — check VS Code terminal...'}
+          {status === 'deploying' && '⚙️  Deploying to AWS EKS — please wait 15-20 min...'}
+          {status === 'error'     && '❌  Deployment failed — click to retry'}
+        </button>
+
+        <div style={{ textAlign: 'center', marginTop: 8, fontSize: 11, color: C.tm }}>
+          {status === 'idle' && 'Triggers: GitHub Pull → Terraform → Docker → Kubernetes → App live on AWS'}
+          {(status === 'running' || status === 'deploying') && '⚠️ Do not close VS Code terminal during deployment'}
+          {status === 'error' && 'Make sure backend is running and AWS is configured'}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const [theme, setTheme]   = useState('dark');
   const [url, setUrl]       = useState('');
@@ -766,6 +961,11 @@ export default function App() {
               )}
             </div>
           </div>
+        </div>
+
+        {/* ── Deploy to AWS Section ── */}
+        <div style={{maxWidth:1160,margin:'0 auto',width:'100%',padding:'0 24px 24px',position:'relative',zIndex:2}}>
+          <DeployToAWS isDark={isDark} C={C} />
         </div>
 
         {/* ── Footer ── */}

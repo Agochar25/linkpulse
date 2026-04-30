@@ -3,6 +3,8 @@ const { Pool } = require('pg');
 const redis = require('redis');
 const cors = require('cors');
 const { nanoid } = require('nanoid');
+const { exec } = require('child_process');
+const path = require('path');
 
 const app = express();
 app.use(express.json());
@@ -38,14 +40,13 @@ async function initDB() {
 }
 initDB().catch(console.error);
 
-// Health check
+// ── Health check ──────────────────────────────────────────────
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'linkpulse-backend' }));
 
-// POST /api/shorten — create a short link
+// ── POST /api/shorten ─────────────────────────────────────────
 app.post('/api/shorten', async (req, res) => {
   const { url } = req.body;
   if (!url) return res.status(400).json({ error: 'URL is required' });
-
   try {
     const code = nanoid(6);
     const result = await pool.query(
@@ -66,19 +67,16 @@ app.post('/api/shorten', async (req, res) => {
   }
 });
 
-// GET /:code — redirect to original URL
+// ── GET /:code — redirect ─────────────────────────────────────
 app.get('/:code', async (req, res) => {
   const { code } = req.params;
+  if (code.startsWith('api')) return res.status(404).json({ error: 'Not found' });
   try {
     const result = await pool.query('SELECT * FROM links WHERE code = $1', [code]);
     if (result.rows.length === 0) return res.status(404).json({ error: 'Link not found' });
-
     const link = result.rows[0];
-
-    // Increment click count in DB and Redis
     await pool.query('UPDATE links SET click_count = click_count + 1 WHERE code = $1', [code]);
     await redisClient.incr(`clicks:${code}`);
-
     res.redirect(302, link.original_url);
   } catch (err) {
     console.error(err);
@@ -86,13 +84,12 @@ app.get('/:code', async (req, res) => {
   }
 });
 
-// GET /api/analytics — return click stats for all links
+// ── GET /api/analytics ───────────────────────────────────────
 app.get('/api/analytics', async (req, res) => {
   try {
     const result = await pool.query(
       'SELECT code, original_url, click_count, created_at FROM links ORDER BY created_at DESC LIMIT 20'
     );
-    // Enrich with live Redis counts
     const links = await Promise.all(
       result.rows.map(async (row) => {
         const liveCount = await redisClient.get(`clicks:${row.code}`);
@@ -109,6 +106,50 @@ app.get('/api/analytics', async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Failed to fetch analytics' });
+  }
+});
+
+// ── POST /api/deploy — ONE CLICK DEPLOY TO AWS ───────────────
+app.post('/api/deploy', async (req, res) => {
+  console.log('🚀 ONE CLICK DEPLOY triggered from frontend!');
+
+  // Send immediate response
+  res.json({
+    status: 'started',
+    message: 'Deployment pipeline started! Check VS Code terminal for live progress.',
+    timestamp: new Date().toISOString()
+  });
+
+  // Run deploy script in background
+  const scriptPath = path.join(__dirname, '../../deploy.ps1');
+  const command = process.platform === 'win32'
+    ? `powershell -ExecutionPolicy Bypass -File "${scriptPath}"`
+    : `bash "${scriptPath}"`;
+
+  console.log('Running deploy script:', command);
+
+  exec(command, { maxBuffer: 1024 * 1024 * 10 }, (error, stdout, stderr) => {
+    if (error) {
+      console.error('❌ Deploy failed:', error.message);
+    } else {
+      console.log('✅ Deploy complete!');
+      console.log(stdout);
+    }
+  });
+});
+
+// ── GET /api/deploy/status ────────────────────────────────────
+app.get('/api/deploy/status', async (req, res) => {
+  try {
+    const { execSync } = require('child_process');
+    const pods = execSync('kubectl get pods --no-headers 2>/dev/null || echo "Not deployed"').toString();
+    res.json({
+      status: pods.includes('Running') ? 'running' : 'not-deployed',
+      pods: pods,
+      timestamp: new Date().toISOString()
+    });
+  } catch {
+    res.json({ status: 'not-deployed', message: 'kubectl not connected yet' });
   }
 });
 
