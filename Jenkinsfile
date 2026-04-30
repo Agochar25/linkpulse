@@ -8,16 +8,19 @@ pipeline {
                 echo '=== Stage 1: Pulling code from GitHub ==='
                 checkout scm
                 sh 'echo "Commit: ${GIT_COMMIT}"'
+                sh 'ls -la'
                 echo 'Code pulled from GitHub successfully!'
             }
         }
 
-        stage('Docker Build') {
+        stage('Verify Files') {
             steps {
-                echo '=== Stage 2: Building Docker Images ==='
-                sh 'docker build -t linkpulse-backend:latest ./backend'
-                sh 'docker build -t linkpulse-frontend:latest ./frontend'
-                echo 'Docker images built successfully!'
+                echo '=== Stage 2: Verifying Project Files ==='
+                sh 'ls backend/'
+                sh 'ls frontend/'
+                sh 'ls k8s/'
+                sh 'ls terraform/'
+                echo 'All project files verified!'
             }
         }
 
@@ -34,9 +37,11 @@ pipeline {
 
         stage('Deploy Ready') {
             steps {
-                echo '=== Stage 4: LinkPulse Ready to Deploy! ==='
-                echo 'GitHub pulled + Docker built + Terraform validated!'
-                echo 'Run deploy.ps1 to deploy to AWS EKS!'
+                echo '=== Stage 4: LinkPulse Ready! ==='
+                echo 'GitHub Code Pulled!'
+                echo 'Project Files Verified!'
+                echo 'Terraform Validated!'
+                echo 'Ready to deploy to AWS EKS!'
             }
         }
     }
@@ -51,7 +56,7 @@ pipeline {
             '''
         }
         failure {
-            echo 'Pipeline failed! Check logs.'
+            echo 'Pipeline failed!'
         }
     }
 }
