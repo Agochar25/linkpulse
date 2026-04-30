@@ -130,21 +130,24 @@ Write-Host ""
 
 # ── STEP 10: Get Live URL ────────────────────────────────────
 Write-Host "STEP 10: Getting your live application URL..." -ForegroundColor Yellow
-Start-Sleep -Seconds 30
-$ALB_URL = kubectl get ingress linkpulse-ingress `
-  -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
+Write-Host "Waiting for LoadBalancer URL..." -ForegroundColor Yellow
+
+$URL = ""
+$attempts = 0
+while ($URL -eq "" -and $attempts -lt 15) {
+    Start-Sleep -Seconds 10
+    $URL = kubectl get svc linkpulse-frontend-svc -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
+    $attempts++
+    Write-Host "Waiting for URL... ($attempts/15)" -ForegroundColor Yellow
+}
 
 Write-Host ""
 Write-Host "============================================" -ForegroundColor Cyan
 Write-Host "   LINKPULSE IS LIVE ON AWS!" -ForegroundColor Green
 Write-Host "============================================" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "Your app URL: http://$ALB_URL" -ForegroundColor Green
-Write-Host ""
-Write-Host "Other useful commands:" -ForegroundColor Yellow
-Write-Host "  kubectl get pods        - see all running pods"
-Write-Host "  kubectl get hpa         - see auto-scaling"
-Write-Host "  kubectl get ingress     - see load balancer"
+Write-Host "YOUR LIVE APP URL:" -ForegroundColor Yellow
+Write-Host "http://$URL" -ForegroundColor Cyan
 Write-Host ""
 Write-Host "After demo - run destroy.ps1 to stop charges!" -ForegroundColor Red
 Write-Host "============================================" -ForegroundColor Cyan

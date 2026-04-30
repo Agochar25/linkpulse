@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: BACKEND_IMAGE_PLACEHOLDER   # replaced by Jenkins pipeline
+          image: 428152374102.dkr.ecr.us-east-1.amazonaws.com/linkpulse-backend:latest   # replaced by Jenkins pipeline
           imagePullPolicy: Always
           ports:
             - containerPort: 3001
@@ -96,7 +96,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: FRONTEND_IMAGE_PLACEHOLDER   # replaced by Jenkins pipeline
+          image: 428152374102.dkr.ecr.us-east-1.amazonaws.com/linkpulse-frontend:latest   # replaced by Jenkins pipeline
           imagePullPolicy: Always
           ports:
             - containerPort: 80

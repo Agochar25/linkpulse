@@ -3,8 +3,9 @@ const { Pool } = require('pg');
 const redis = require('redis');
 const cors = require('cors');
 const { nanoid } = require('nanoid');
-const { exec } = require('child_process');
+const { spawn } = require('child_process');
 const path = require('path');
+const fs = require('fs');
 
 const app = express();
 app.use(express.json());
@@ -25,7 +26,7 @@ const redisClient = redis.createClient({
 });
 redisClient.connect().catch(console.error);
 
-// Initialize DB table
+// Initialize DB
 async function initDB() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS links (
@@ -39,6 +40,11 @@ async function initDB() {
   console.log('Database initialized');
 }
 initDB().catch(console.error);
+
+// Deploy state
+let deployProcess = null;
+let deployLogs = [];
+let deployStatus = 'idle'; // idle, running, success, failed
 
 // ── Health check ──────────────────────────────────────────────
 app.get('/health', (req, res) => res.json({ status: 'ok', service: 'linkpulse-backend' }));
@@ -109,47 +115,96 @@ app.get('/api/analytics', async (req, res) => {
   }
 });
 
-// ── POST /api/deploy — ONE CLICK DEPLOY TO AWS ───────────────
+// ── POST /api/deploy — ONE CLICK DEPLOY ──────────────────────
 app.post('/api/deploy', async (req, res) => {
-  console.log('🚀 ONE CLICK DEPLOY triggered from frontend!');
+  if (deployStatus === 'running') {
+    return res.json({ status: 'already_running', message: 'Deployment already in progress!' });
+  }
 
-  // Send immediate response
-  res.json({
+  console.log('🚀 ONE CLICK DEPLOY triggered from frontend!');
+  deployLogs = [];
+  deployStatus = 'running';
+
+  const scriptPath = path.join(__dirname, '../../deploy.ps1');
+  
+  const addLog = (msg, type = 'info') => {
+    const entry = { msg, type, time: new Date().toLocaleTimeString() };
+    deployLogs.push(entry);
+    console.log(`[DEPLOY] ${msg}`);
+  };
+
+  addLog('🚀 One-click deployment started!', 'success');
+  addLog('⏳ Step 1: Running Terraform — creating AWS infrastructure...', 'info');
+  addLog('⏳ Step 2: Building Docker images...', 'info');
+  addLog('⏳ Step 3: Pushing images to AWS ECR...', 'info');
+  addLog('⏳ Step 4: Deploying to Kubernetes on EKS...', 'info');
+
+  res.json({ 
     status: 'started',
-    message: 'Deployment pipeline started! Check VS Code terminal for live progress.',
+    message: 'Deployment started! Poll /api/deploy/status for live updates.',
     timestamp: new Date().toISOString()
   });
 
-  // Run deploy script in background
-  const scriptPath = path.join(__dirname, '../../deploy.ps1');
-  const command = process.platform === 'win32'
-    ? `powershell -ExecutionPolicy Bypass -File "${scriptPath}"`
-    : `bash "${scriptPath}"`;
+  // Run deploy script
+  const command = 'powershell';
+  const args = ['-ExecutionPolicy', 'Bypass', '-File', scriptPath];
+  
+  console.log('Running deploy script:', scriptPath);
+  
+  deployProcess = spawn(command, args, { 
+    cwd: path.join(__dirname, '../..'),
+    shell: true 
+  });
 
-  console.log('Running deploy script:', command);
+  deployProcess.stdout.on('data', (data) => {
+    const lines = data.toString().split('\n').filter(l => l.trim());
+    lines.forEach(line => addLog(line.trim(), 'info'));
+  });
 
-  exec(command, { maxBuffer: 1024 * 1024 * 10 }, (error, stdout, stderr) => {
-    if (error) {
-      console.error('❌ Deploy failed:', error.message);
+  deployProcess.stderr.on('data', (data) => {
+    const lines = data.toString().split('\n').filter(l => l.trim());
+    lines.forEach(line => addLog(`⚠️ ${line.trim()}`, 'warn'));
+  });
+
+  deployProcess.on('close', (code) => {
+    if (code === 0) {
+      deployStatus = 'success';
+      addLog('✅ Deployment completed successfully!', 'success');
+      addLog('🌐 Your app is live on AWS EKS!', 'success');
     } else {
-      console.log('✅ Deploy complete!');
-      console.log(stdout);
+      deployStatus = 'failed';
+      addLog(`❌ Deployment failed with exit code ${code}`, 'error');
+      addLog('Check VS Code terminal for details', 'error');
     }
+    deployProcess = null;
+  });
+
+  deployProcess.on('error', (err) => {
+    deployStatus = 'failed';
+    addLog(`❌ Failed to start deploy: ${err.message}`, 'error');
+    deployProcess = null;
   });
 });
 
-// ── GET /api/deploy/status ────────────────────────────────────
-app.get('/api/deploy/status', async (req, res) => {
-  try {
-    const { execSync } = require('child_process');
-    const pods = execSync('kubectl get pods --no-headers 2>/dev/null || echo "Not deployed"').toString();
-    res.json({
-      status: pods.includes('Running') ? 'running' : 'not-deployed',
-      pods: pods,
-      timestamp: new Date().toISOString()
-    });
-  } catch {
-    res.json({ status: 'not-deployed', message: 'kubectl not connected yet' });
+// ── GET /api/deploy/status — Live polling ────────────────────
+app.get('/api/deploy/status', (req, res) => {
+  res.json({
+    status: deployStatus,
+    logs: deployLogs,
+    timestamp: new Date().toISOString()
+  });
+});
+
+// ── POST /api/deploy/stop ─────────────────────────────────────
+app.post('/api/deploy/stop', (req, res) => {
+  if (deployProcess) {
+    deployProcess.kill();
+    deployStatus = 'idle';
+    deployLogs = [];
+    res.json({ status: 'stopped' });
+  } else {
+    deployStatus = 'idle';
+    res.json({ status: 'no_process' });
   }
 });
 
